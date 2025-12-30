@@ -54,7 +54,3 @@ HaulHub/
 ├── services/           # 비즈니스 로직
 └── firestore.rules    # Firestore 보안 규칙
 ```
-
-## 라이선스
-
-MIT
