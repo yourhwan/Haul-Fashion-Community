@@ -1,0 +1,29 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Helper function: 로그인한 사용자인지 확인
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Helper function: 본인의 파일인지 확인
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // 이미지 업로드 경로: images/{userId}/{postId}/{filename}
+    match /images/{userId}/{postId}/{filename} {
+      // 읽기: 모든 사용자 (공개 이미지)
+      allow read: if true;
+      
+      // 쓰기: 본인만 (자신의 uid 경로에만 업로드 가능)
+      allow write: if isOwner(userId)
+        && request.resource.size < 10 * 1024 * 1024 // 10MB 제한
+        && request.resource.contentType.matches('image/.*');
+      
+      // 삭제: 본인만
+      allow delete: if isOwner(userId);
+    }
+  }
+}
+

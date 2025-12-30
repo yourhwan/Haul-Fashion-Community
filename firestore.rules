@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper function: 로그인한 사용자인지 확인
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Helper function: 작성자인지 확인
+    function isAuthor(resource) {
+      return isAuthenticated() && request.auth.uid == resource.data.authorUid;
+    }
+
+    // Users 컬렉션
+    match /users/{userId} {
+      // 읽기: 본인 또는 모든 사용자 (프로필 공개)
+      allow read: if true;
+      
+      // 생성: 본인만 (회원가입 시)
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+      
+      // 수정: 본인만
+      allow update: if isAuthenticated() && request.auth.uid == userId;
+      
+      // 삭제: 본인만
+      allow delete: if isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Posts 컬렉션
+    match /posts/{postId} {
+      // 읽기: 삭제되지 않은 게시글은 모두 읽기 가능
+      allow read: if resource.data.isDeleted == false || !('isDeleted' in resource.data);
+      
+      // 생성: 로그인한 사용자만
+      allow create: if isAuthenticated() 
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.authorNickname is string
+        && request.resource.data.content is string
+        && request.resource.data.imageUrls is list
+        && request.resource.data.commentCount == 0;
+      
+      // 수정: 
+      // 1. 작성자는 모든 필드 수정 가능 (본문, 댓글 수, 삭제 상태)
+      // 2. 로그인한 사용자는 commentCount만 업데이트 가능 (댓글 작성/삭제 시)
+      allow update: if (
+        // 작성자가 모든 필드 수정
+        (isAuthor(resource)
+          && (!('content' in request.resource.data) || request.resource.data.content is string)
+          && (!('commentCount' in request.resource.data) || request.resource.data.commentCount is int)
+          && (!('isDeleted' in request.resource.data) || request.resource.data.isDeleted is bool)
+          && (!('authorUid' in request.resource.data) || request.resource.data.authorUid == resource.data.authorUid)
+          && (!('authorNickname' in request.resource.data) || request.resource.data.authorNickname == resource.data.authorNickname))
+        ||
+        // 로그인한 사용자가 commentCount만 업데이트 (댓글 작성/삭제 시)
+        // increment() 사용 시 commentCount 검증 제외, 다른 필드는 변경 불가
+        (isAuthenticated()
+          && ('commentCount' in request.resource.data)
+          && request.resource.data.content == resource.data.content
+          && request.resource.data.imageUrls == resource.data.imageUrls
+          && request.resource.data.isDeleted == resource.data.isDeleted
+          && request.resource.data.authorUid == resource.data.authorUid
+          && request.resource.data.authorNickname == resource.data.authorNickname)
+      );
+      
+      // 삭제: 작성자만 (소프트 삭제)
+      allow delete: if false; // 실제 삭제는 허용하지 않음 (소프트 삭제만)
+    }
+
+    // Comments 컬렉션
+    match /comments/{commentId} {
+      // 읽기: 삭제되지 않은 댓글은 모두 읽기 가능
+      allow read: if resource.data.isDeleted == false || !('isDeleted' in resource.data);
+      
+      // 생성: 로그인한 사용자만 (타인의 게시글에도 댓글 작성 가능)
+      // 필수 필드만 검증하고, serverTimestamp()는 검증에서 제외
+      allow create: if isAuthenticated()
+        && request.resource.data.postId is string
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.authorNickname is string
+        && request.resource.data.content is string
+        && request.resource.data.depth is int
+        && request.resource.data.depth >= 0
+        && request.resource.data.depth <= 1
+        && request.resource.data.isDeleted == false;
+      
+      // 수정/삭제: 작성자만 (자신이 작성한 댓글만 수정/삭제 가능)
+      // updateDoc은 부분 업데이트만 하므로, 업데이트되는 필드만 검증
+      allow update: if isAuthor(resource)
+        && (!('content' in request.resource.data) || request.resource.data.content is string)
+        && (!('isDeleted' in request.resource.data) || request.resource.data.isDeleted is bool);
+      
+      // 삭제: 작성자만 (소프트 삭제)
+      allow delete: if false; // 실제 삭제는 허용하지 않음 (소프트 삭제만)
+    }
+  }
+}

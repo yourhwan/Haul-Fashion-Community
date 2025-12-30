@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "HaulHub",
-    "slug": "HaulHub",
+    "name": "Haul",
+    "slug": "Haul",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
